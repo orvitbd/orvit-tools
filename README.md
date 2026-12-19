@@ -1,39 +1,31 @@
-# orvit-tools
 
-YouTube tutorial video te dekhano tool, website link ar promo code er ek jaygar website.
-Pure static site — build lage na, server lage na.
+<div align="center">
 
-## File structure
+# 🚀 OrViT Tools
 
-| File | Kaj |
-| --- | --- |
-| `index.html` | Public page (user ra eta dekhe) |
-| `admin.html` | Owner er admin panel (`/admin`) — public page e er link nai |
-| `storage.json` | Sob data: channel, SEO, tools, link, promo code |
-| `assets/` | Banner ar upload kora cover image |
-| `vercel.json` | Vercel config: security header, cache, clean URL |
-| `404.html` / `robots.txt` | Not-found page ar search engine rule |
+### All Your Essential Tools, Links & Promo Codes in One Place!
 
-## Vercel e deploy (GitHub diye)
+</div>
 
-1. Ei folder ta GitHub repo te push koro (repo naam `orvit-tools`, branch `main`).
-2. [vercel.com/new](https://vercel.com/new) e giye GitHub repo ta Import koro.
-3. Framework Preset: **Other**. Build Command, Output Directory — **kichu bodlabe na** (faka rakho). Deploy chap dao.
-4. Deploy shesh hole `https://<project>.vercel.app` e site live. `/admin` e admin panel.
+**OrViT Tools** হলো একটি বিশেষ ওয়েবসাইট, যেখানে আমার YouTube ভিডিওতে দেখানো প্রয়োজনীয় Tools, Website Links এবং Promo Codes এক জায়গায় সুন্দরভাবে সাজানো থাকবে।
 
-Repo er `main` branch e jei commit hobe, Vercel nijei notun deploy kore dibe.
+এই ওয়েবসাইটের মাধ্যমে ব্যবহারকারীরা খুব সহজেই প্রয়োজনীয় টুলস খুঁজে পাবে, সংশ্লিষ্ট ওয়েবসাইটে প্রবেশ করতে পারবে এবং বিভিন্ন Promo Code সংগ্রহ করতে পারবে।
 
-## Admin panel theke data bodlano
+## ✨ What You Can Find
 
-1. `/admin` kholo, tool / branding edit kore **Save** chap dao.
-2. **Publish** section e GitHub token bosao (repo owner/naam admin panel e already deya ache, nijer ta hole bodlao).
-3. **GitHub e Publish Koro** chap dao — `storage.json` commit hobe, Vercel ~1 minute e live kore dibe.
+- 🛠️ **Tools:** YouTube ভিডিওতে দেখানো বিভিন্ন প্রয়োজনীয় Tools এবং সেগুলোর লিংক।
+- 🌐 **Website Links:** বিভিন্ন দরকারি ওয়েবসাইটের সরাসরি লিংক।
+- 🎟️ **Promo Codes:** বিভিন্ন সার্ভিস ও অফারের Promo Code।
+- 📢 **Latest Updates:** নতুন Tools, Website Links এবং Promo Code-এর আপডেট।
 
-GitHub token: [fine-grained token](https://github.com/settings/personal-access-tokens/new) baniye
-shudhu ei repo select koro, **Contents: Read and write** permission dao.
-Token kothao save hoy na — shudhu browser tab er memory te thake.
+## 🎯 Our Goal
 
-## Image upload
+আমাদের লক্ষ্য হলো YouTube ভিডিওতে দেখানো প্রয়োজনীয় সব Resources একটি প্ল্যাটফর্মে সহজে সবার কাছে পৌঁছে দেওয়া, যাতে ব্যবহারকারীরা কোনো কিছু খুঁজতে অতিরিক্ত সময় নষ্ট না করে।
 
-Admin panel e tool cover ba banner er pashe **Upload** button ache. Image resize hoye
-`assets/uploads/` e commit hoy, path nijei boshe jay. Upload er por **Save** ar **Publish** chap dite hobe.
+<div align="center">
+
+### One Platform. All Essential Resources.
+
+**Developed & Managed by OrViT ❤️**
+
+</div>
