@@ -1,4 +1,3 @@
-
 {
   "channel": {
     "name": "OrViT tOoLs",
@@ -19,15 +18,16 @@
       "id": "guild-glory-file",
       "title": "Guild Glory File",
       "description": "OB56 Guild Glory File. File access korte nicher link e click koro.",
+      "image": "Tools/freeglory.png",
       "videoUrl": "",
+      "featured": true,
       "links": [
         {
           "label": "Get Guild Glory File",
           "url": "https://earnlinks.in/LgTCc"
         }
       ],
-      "promoCodes": [],
-      "featured": true
+      "promoCodes": []
     }
   ]
 }
