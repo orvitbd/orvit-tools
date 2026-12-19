@@ -1,6 +1,7 @@
+
 {
   "channel": {
-    "name": "Tutorial Tools",
+    "name": "OrViT tOoLs",
     "tagline": "Link · Promo Code · Guide",
     "eyebrow": "YouTube video theke sob resource",
     "headline": "Sob Tools, Link & Promo Code — Ek Jaygay",
@@ -15,146 +16,18 @@
   },
   "tools": [
     {
-      "id": "sample-ai-tool",
-      "title": "Sample AI Tool",
-      "description": "Ekhane tool tar short description likhbe — ki kaj e lage, kar jonno valo, video te ki dekhiyecho.",
-      "videoUrl": "https://example.com/tutorial-ai-tool",
+      "id": "guild-glory-file",
+      "title": "Guild Glory File",
+      "description": "OB56 Guild Glory File. File access korte nicher link e click koro.",
+      "videoUrl": "",
       "links": [
         {
-          "label": "Official Website",
-          "url": "https://example.com/ai-tool"
-        },
-        {
-          "label": "Signup Page",
-          "url": "https://example.com/ai-tool/signup"
-        }
-      ],
-      "promoCodes": [
-        {
-          "code": "SAVE20",
-          "discount": "20% OFF",
-          "expiry": "2027-01-31",
-          "note": "New user der jonno"
-        },
-        {
-          "code": "NEWUSER10",
-          "discount": "10% OFF",
-          "note": "First order e use kora jabe"
-        }
-      ],
-      "featured": true
-    },
-    {
-      "id": "sample-video-editor",
-      "title": "Sample Video Editor",
-      "description": "Mobile diye professional video edit korar tool. Tutorial video te full setup dekhano ache.",
-      "videoUrl": "https://example.com/tutorial-video-editor",
-      "links": [
-        {
-          "label": "Download / Website",
-          "url": "https://example.com/video-editor"
-        }
-      ],
-      "promoCodes": [
-        {
-          "code": "EDIT30",
-          "discount": "30% OFF",
-          "expiry": "2027-03-15",
-          "note": "Pro plan er upor"
-        }
-      ],
-      "featured": true
-    },
-    {
-      "id": "sample-design-tool",
-      "title": "Sample Design Tool",
-      "description": "Thumbnail, poster ar social media design bananor shohoj tool — beginner der jonno perfect.",
-      "videoUrl": "https://example.com/tutorial-design-tool",
-      "links": [
-        {
-          "label": "Official Website",
-          "url": "https://example.com/design-tool"
-        },
-        {
-          "label": "Free Templates",
-          "url": "https://example.com/design-tool/templates"
-        }
-      ],
-      "promoCodes": [
-        {
-          "code": "DESIGN15",
-          "discount": "15% OFF",
-          "expiry": "2026-12-28",
-          "note": "Limited time offer"
-        }
-      ],
-      "featured": false
-    },
-    {
-      "id": "sample-hosting",
-      "title": "Sample Web Hosting",
-      "description": "Nijer website banate chaile ei hosting ta use korte paro. Video te domain shoho full setup ache.",
-      "videoUrl": "https://example.com/tutorial-hosting",
-      "links": [
-        {
-          "label": "Hosting Website",
-          "url": "https://example.com/hosting"
-        },
-        {
-          "label": "Pricing Page",
-          "url": "https://example.com/hosting/pricing"
-        }
-      ],
-      "promoCodes": [
-        {
-          "code": "HOST50",
-          "discount": "50% OFF",
-          "expiry": "2027-06-30",
-          "note": "Yearly plan e"
-        },
-        {
-          "code": "DOMAINFREE",
-          "discount": "Free Domain",
-          "expiry": "2027-06-30",
-          "note": "Hosting er sathe 1 bochor"
-        }
-      ],
-      "featured": false
-    },
-    {
-      "id": "sample-productivity",
-      "title": "Sample Free Productivity Tool",
-      "description": "Eta puropuri free tool, tai kono promo code nai. Direct website e giye use shuru koro.",
-      "videoUrl": "https://example.com/tutorial-productivity",
-      "links": [
-        {
-          "label": "Free Te Use Koro",
-          "url": "https://example.com/productivity"
+          "label": "Get Guild Glory File",
+          "url": "https://earnlinks.in/LgTCc"
         }
       ],
       "promoCodes": [],
-      "featured": false
-    },
-    {
-      "id": "sample-expired-offer",
-      "title": "Sample Expired Offer",
-      "description": "Expiry date par hoye gele promo code emon “Expired” dekhabe, jeno user ra vul code use na kore.",
-      "videoUrl": "https://example.com/tutorial-expired-offer",
-      "links": [
-        {
-          "label": "Official Website",
-          "url": "https://example.com/expired-offer"
-        }
-      ],
-      "promoCodes": [
-        {
-          "code": "OLDCODE",
-          "discount": "25% OFF",
-          "expiry": "2026-11-30",
-          "note": "Offer shesh"
-        }
-      ],
-      "featured": false
+      "featured": true
     }
   ]
 }
