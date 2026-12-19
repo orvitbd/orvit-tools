@@ -1,31 +1,49 @@
+# orvit-tools
 
-<div align="center">
+YouTube tutorial video te dekhano tool, website link ar promo code er ek jaygar website.
+Pure static site — build lage na, server lage na.
 
-# 🚀 OrViT Tools
+## File structure
 
-### All Your Essential Tools, Links & Promo Codes in One Place!
+| File | Kaj |
+| --- | --- |
+| `index.html` | Public page (user ra eta dekhe) |
+| `orvit-rian.html` | Owner er admin panel (`/orvit-rian`) — public page e er link nai |
+| `storage.json` | Sob data: channel, SEO, tools, link, promo code |
+| `assets/` | Banner ar upload kora cover image |
+| `vercel.json` | Vercel config: security header, cache, clean URL |
+| `404.html` / `robots.txt` | Not-found page ar search engine rule |
 
-</div>
+## Vercel e deploy (GitHub diye)
 
-**OrViT Tools** হলো একটি বিশেষ ওয়েবসাইট, যেখানে আমার YouTube ভিডিওতে দেখানো প্রয়োজনীয় Tools, Website Links এবং Promo Codes এক জায়গায় সুন্দরভাবে সাজানো থাকবে।
+1. Ei folder ta GitHub repo te push koro (repo naam `orvit-tools`, branch `main`).
+2. [vercel.com/new](https://vercel.com/new) e giye GitHub repo ta Import koro.
+3. Framework Preset: **Other**. Build Command, Output Directory — **kichu bodlabe na** (faka rakho). Deploy chap dao.
+4. Deploy shesh hole `https://<project>.vercel.app` e site live. `/orvit-rian` e admin panel.
 
-এই ওয়েবসাইটের মাধ্যমে ব্যবহারকারীরা খুব সহজেই প্রয়োজনীয় টুলস খুঁজে পাবে, সংশ্লিষ্ট ওয়েবসাইটে প্রবেশ করতে পারবে এবং বিভিন্ন Promo Code সংগ্রহ করতে পারবে।
+Repo er `main` branch e jei commit hobe, Vercel nijei notun deploy kore dibe.
 
-## ✨ What You Can Find
+## Admin panel theke data bodlano
 
-- 🛠️ **Tools:** YouTube ভিডিওতে দেখানো বিভিন্ন প্রয়োজনীয় Tools এবং সেগুলোর লিংক।
-- 🌐 **Website Links:** বিভিন্ন দরকারি ওয়েবসাইটের সরাসরি লিংক।
-- 🎟️ **Promo Codes:** বিভিন্ন সার্ভিস ও অফারের Promo Code।
-- 📢 **Latest Updates:** নতুন Tools, Website Links এবং Promo Code-এর আপডেট।
+1. `/orvit-rian` kholo, tool / branding edit kore **Save** chap dao (token thakle nijei live hobe).
+2. **Publish** section e GitHub token bosao (repo owner/naam admin panel e already deya ache, nijer ta hole bodlao).
+3. **GitHub e Publish Koro** chap dao — `storage.json` commit hobe, Vercel ~1 minute e live kore dibe.
 
-## 🎯 Our Goal
+GitHub token: [fine-grained token](https://github.com/settings/personal-access-tokens/new) baniye
+shudhu ei repo select koro, **Contents: Read and write** permission dao.
+Token kothao save hoy na — shudhu browser tab er memory te thake.
 
-আমাদের লক্ষ্য হলো YouTube ভিডিওতে দেখানো প্রয়োজনীয় সব Resources একটি প্ল্যাটফর্মে সহজে সবার কাছে পৌঁছে দেওয়া, যাতে ব্যবহারকারীরা কোনো কিছু খুঁজতে অতিরিক্ত সময় নষ্ট না করে।
+## Image upload
 
-<div align="center">
+Admin panel e tool cover ba banner er pashe **Upload** button ache. Image resize hoye
+`assets/uploads/` e commit hoy, path nijei boshe jay. Upload er por **Save** ar **Publish** chap dite hobe.
 
-### One Platform. All Essential Resources.
+## Data kivabe live hoy (instant)
 
-**Developed & Managed by OrViT ❤️**
-
-</div>
+- Public page `storage.json` ar upload kora image **sorasori GitHub theke** pore, tai Vercel deploy er opekkha lage na.
+  Admin theke Save korle shathe shathe (khola page o ~1 minute / tab e fire ashle) notun data dekhay.
+- GitHub rate limit hoye gele page nijei Vercel er deploy kora `storage.json` e fire jay.
+- Likhte (publish / upload) shudhu GitHub token lage — token chhara keu kichu bodlate pare na.
+- Repo er owner/naam/branch `index.html` ar `orvit-rian.html` e `orvitbd / orvit-tools / main` hishebe deya ache.
+  Onno repo hole duto file e eta bodlano lagbe.
+- Repo ta **public** hote hobe (private hole sorasori pora kaj korbe na, Vercel er file e fire jabe).

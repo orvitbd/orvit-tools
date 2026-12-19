@@ -792,13 +792,15 @@ var SITE_JSON = {
   function coverHtml(tool, cls){
     var src = safeImageUrl(tool.image);
     var inner = src
-      ? '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" data-cover-for="' + esc(tool.id) + '" />'
+      ? '<img src="' + esc(imgSrc(src)) + '"' + (imgSrc(src) !== src ? ' data-alt-src="' + esc(src) + '"' : "") + ' alt="" loading="lazy" decoding="async" data-cover-for="' + esc(tool.id) + '" />'
       : generatedCover(tool);
     return '<div class="' + cls + '">' + inner + "</div>";
   }
   function bindImageFallbacks(root){
     Array.prototype.forEach.call(root.querySelectorAll("img[data-cover-for]"), function(img){
       img.addEventListener("error", function(){
+        var alt = img.getAttribute("data-alt-src");
+        if (alt) { img.removeAttribute("data-alt-src"); img.src = alt; return; }
         var tool = SITE_JSON.tools.filter(function(t){ return t.id === img.getAttribute("data-cover-for"); })[0];
         if (tool && img.parentNode) img.parentNode.innerHTML = generatedCover(tool);
       });
@@ -1127,7 +1129,11 @@ var SITE_JSON = {
     document.getElementById("heroLead").textContent = ch.lead || "";
     var banner = safeImageUrl(ch.banner) || "assets/banner.webp";
     var bannerEl = document.getElementById("heroBanner");
-    if (bannerEl.getAttribute("src") !== banner) bannerEl.setAttribute("src", banner);
+    var bannerSrc = imgSrc(banner);
+    if (bannerEl.getAttribute("src") !== bannerSrc) {
+      bannerEl.onerror = function(){ bannerEl.onerror = null; bannerEl.setAttribute("src", banner); };
+      bannerEl.setAttribute("src", bannerSrc);
+    }
     var yt = safeUrl(ch.youtubeUrl || "");
     var heroActions = document.getElementById("heroActions");
     if (ch.youtubeUrl && yt !== "#") {
@@ -1156,8 +1162,8 @@ var SITE_JSON = {
       try { return new URL(u, window.location.href).href; } catch(e){ return u; }
     }
     if (banner) {
-      setMeta('meta[property="og:image"]', absUrl(banner));
-      setMeta('meta[name="twitter:image"]', absUrl(banner));
+      setMeta('meta[property="og:image"]', absUrl(imgSrc(banner)));
+      setMeta('meta[name="twitter:image"]', absUrl(imgSrc(banner)));
     }
     var pageUrl = window.location.origin + window.location.pathname;
     var canon = document.querySelector('link[rel="canonical"]');
@@ -1420,24 +1426,60 @@ var SITE_JSON = {
       tools: tools
     };
   }
-  function storagePaths(){
-    /* Asol hosting e storage.json index.html er pashei (root e) thake.
-       Preview environment e file ta assets/ folder theke ashe. */
-    return ["storage.json"];
+  /* Data GitHub theke sorasori pora hoy — Vercel deploy er opekkha lage na.
+     GitHub e likhte token lage (shudhu admin panel e), pora shobar jonno khola. */
+  var GH = { owner: "orvitbd", repo: "orvit-tools", branch: "main" };
+  function ghApiUrl(path){
+    return "https://api.github.com/repos/" + GH.owner + "/" + GH.repo + "/contents/" + path +
+      "?ref=" + encodeURIComponent(GH.branch);
   }
-  function fetchStorage(paths){
-    if (!paths.length) return Promise.reject(new Error("no storage.json"));
-    return fetch(paths[0], { cache: "no-store" }).then(function(r){
-      if (!r.ok) throw new Error("no json");
-      return r.json();
-    }).then(function(raw){
-      var clean = sanitizeData(raw);
-      if (!clean) throw new Error("bad json");
-      return clean;
-    }).catch(function(){
-      return fetchStorage(paths.slice(1));
-    });
+  function ghRawUrl(path){
+    return "https://raw.githubusercontent.com/" + GH.owner + "/" + GH.repo + "/" + GH.branch + "/" + path;
   }
+  /* Notun upload kora image Vercel e deploy hoyar age-i GitHub theke dekhano jay */
+  function imgSrc(p){
+    return /^assets\/uploads\//.test(p) ? ghRawUrl(p) : p;
+  }
+  function fetchStorage(){
+    var sources = [
+      { url: ghApiUrl("storage.json"), opts: { cache: "no-cache", headers: { "Accept": "application/vnd.github.raw+json" } } },
+      { url: "storage.json", opts: { cache: "no-store" } }
+    ];
+    function attempt(i){
+      if (i >= sources.length) return Promise.reject(new Error("no storage.json"));
+      return fetch(sources[i].url, sources[i].opts).then(function(r){
+        if (!r.ok) throw new Error("no json");
+        return r.json();
+      }).then(function(raw){
+        var clean = sanitizeData(raw);
+        if (!clean) throw new Error("bad json");
+        return clean;
+      }).catch(function(){
+        return attempt(i + 1);
+      });
+    }
+    return attempt(0);
+  }
+  var lastJson = "";
+  /* Admin theke notun kichu publish hole khola page o nijei update hoy (reload lagbe na) */
+  function refreshQuiet(){
+    if (!window.fetch || dataState !== "loaded") return;
+    fetchStorage().then(function(clean){
+      var j = JSON.stringify(clean);
+      if (j === lastJson) return;
+      lastJson = j;
+      SITE_JSON = clean;
+      applyBranding();
+      render();
+      if (!detailView.hidden && lastOpenedId &&
+          !SITE_JSON.tools.some(function(t){ return t.id === lastOpenedId; })) {
+        closeTool(false);
+      }
+    }).catch(function(){});
+  }
+  setInterval(function(){ if (!document.hidden) refreshQuiet(); }, 60000);
+  document.addEventListener("visibilitychange", function(){ if (!document.hidden) refreshQuiet(); });
+  window.addEventListener("focus", refreshQuiet);
   function loadSiteData(done){
     if (!window.fetch) {
       dataState = "error";
@@ -1445,8 +1487,9 @@ var SITE_JSON = {
       if (done) done(false);
       return;
     }
-    fetchStorage(storagePaths()).then(function(clean){
+    fetchStorage().then(function(clean){
       SITE_JSON = clean;
+      lastJson = JSON.stringify(clean);
       dataState = "loaded";
       applyBranding();
       render();
@@ -1461,7 +1504,7 @@ var SITE_JSON = {
      Public page e er kono link nai. Purono #owner-panel link
      diye ashle admin.html e niye jabe. */
   function adminUrl(){
-    return "admin.html";
+    return "orvit-rian";
   }
   function goAdminIfAsked(){
     if (window.location.hash === "#owner-panel") {
