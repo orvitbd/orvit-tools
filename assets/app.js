@@ -51,10 +51,26 @@
   if (yearEl) yearEl.textContent = new Date().getFullYear();
 
   /* ---------- Data load ---------- */
+  var REMOTE_DATA = 'https://orvit.gt.tc/data.php';
+  function fetchJson(url, timeoutMs) {
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs) : null;
+    return fetch(url, { cache: 'no-cache', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) {
+        if (timer) clearTimeout(timer);
+        if (!r.ok) throw new Error('load hoyni: ' + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        if (!data || !Array.isArray(data.tools)) throw new Error('data thik nai');
+        return data;
+      })
+      .catch(function (e) { if (timer) clearTimeout(timer); throw e; });
+  }
   function loadData() {
-    return fetch('storage.json', { cache: 'no-cache' }).then(function (r) {
-      if (!r.ok) throw new Error('storage.json load hoyni');
-      return r.json();
+    // Prothome PHP hosting er live data, na pele local storage.json fallback
+    return fetchJson(REMOTE_DATA, 2500).catch(function () {
+      return fetchJson('storage.json', 8000);
     });
   }
 

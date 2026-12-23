@@ -1,386 +1,205 @@
 <?php
-/**
- * OrViT tOoLs — Admin Panel (standalone PHP)
- *
- * Ei file ta Vercel e cholbe na (Vercel native PHP run kore na).
- * Eta alada PHP hosting e upload koro, sathe config.php.
- * Admin ekhan theke GitHub API diye orvit-tools repo er storage.json
- * update/commit kore, ar Vercel GitHub theke auto redeploy hoye
- * public website update hoye jay.
- *
- * Security:
- * - Session login, password_hash diye verify (config.php te hash)
- * - CSRF token prottek form e
- * - GitHub token shudhu server-side config.php te, public code/JSON e na
- */
-
+// OrViT tOoLs Admin — GitHub token/config charai chole.
+// admin.php, data.php ar storage.json ek-i folder e (PHP hosting) rakhlei hobe.
+// Login password er bcrypt hash niche ache (plain password code e nai).
 declare(strict_types=1);
 
-session_set_cookie_params([
-    'httponly' => true,
-    'samesite' => 'Lax',
-    'secure'   => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
-]);
+const ADMIN_PASS_HASH = '$2y$12$tu3qqlikUO21OmC8AM3OGeu4TsxMRBsEeu/7PMhI2mRKg.Is/uq4m';
+const DATA_FILE = __DIR__ . '/storage.json';
+const UPLOAD_DIR = __DIR__ . '/assets/uploads';
+const MAX_UPLOAD = 5242880; // 5 MB
+
+session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax']);
 session_start();
 
-function h($v): string
-{
-    return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+function h($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
+function csrf_token(): string {
+    if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(16));
+    return $_SESSION['csrf'];
 }
-
-/* ---------------- Config ---------------- */
-$configFile = __DIR__ . '/config.php';
-$config = file_exists($configFile) ? require $configFile : null;
-$configOk = is_array($config)
-    && !empty($config['admin_password_hash'])
-    && $config['admin_password_hash'] !== 'PASTE_PASSWORD_HASH_HERE'
-    && !empty($config['github_token'])
-    && $config['github_token'] !== 'PASTE_GITHUB_TOKEN_HERE';
-
-/* ---------------- CSRF ---------------- */
-if (empty($_SESSION['csrf'])) {
-    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+function csrf_ok(): bool {
+    return isset($_POST['csrf']) && hash_equals(csrf_token(), (string)$_POST['csrf']);
 }
-function csrf_field(): string
-{
-    return '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '">';
-}
-function csrf_ok(): bool
-{
-    return isset($_POST['csrf']) && hash_equals($_SESSION['csrf'], (string)$_POST['csrf']);
-}
-
-/* ---------------- GitHub API ---------------- */
-function github_api(array $config, string $method, string $path, ?array $body = null): array
-{
-    $url = 'https://api.github.com' . $path;
-    $ch = curl_init($url);
-    $headers = [
-        'Authorization: Bearer ' . $config['github_token'],
-        'Accept: application/vnd.github+json',
-        'X-GitHub-Api-Version: 2022-11-28',
-        'User-Agent: OrViT-Tools-Admin',
+function default_data(): array {
+    return [
+        'channel' => ['name' => 'OrViT tOoLs', 'tagline' => '', 'eyebrow' => '',
+                      'headline' => '', 'lead' => '', 'youtubeUrl' => '', 'banner' => ''],
+        'seo' => ['title' => '', 'description' => '', 'keywords' => '', 'ogImage' => ''],
+        'tools' => [],
     ];
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CUSTOMREQUEST  => $method,
-        CURLOPT_HTTPHEADER     => $headers,
-        CURLOPT_TIMEOUT        => 30,
-    ]);
-    if ($body !== null) {
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
-        curl_setopt($ch, CURLOPT_HTTPHEADER, array_merge($headers, ['Content-Type: application/json']));
-    }
-    $raw = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-    if ($raw === false) {
-        return ['status' => 0, 'data' => null, 'error' => 'GitHub e connect kora jayni: ' . $err];
-    }
-    $data = json_decode($raw, true);
-    return ['status' => $status, 'data' => $data, 'error' => null];
 }
-
-function repo_path(array $config, string $file): string
-{
-    return '/repos/' . rawurlencode($config['github_owner']) . '/' .
-        rawurlencode($config['github_repo']) . '/contents/' .
-        implode('/', array_map('rawurlencode', explode('/', $file)));
+function load_data(): array {
+    if (!is_file(DATA_FILE)) return default_data();
+    $data = json_decode((string)file_get_contents(DATA_FILE), true);
+    if (!is_array($data)) return default_data();
+    $data += default_data();
+    if (!is_array($data['channel'])) $data['channel'] = [];
+    if (!is_array($data['seo'])) $data['seo'] = [];
+    if (!is_array($data['tools'])) $data['tools'] = [];
+    return $data;
 }
-
-/** storage.json GitHub theke poro. Return: [data|null, sha|null, error|null] */
-function get_storage(array $config): array
-{
-    $path = repo_path($config, $config['storage_path'] ?? 'storage.json')
-        . '?ref=' . rawurlencode($config['github_branch'] ?? 'main');
-    $res = github_api($config, 'GET', $path);
-    if ($res['error']) {
-        return [null, null, $res['error']];
-    }
-    if ($res['status'] === 404) {
-        // File ekhono nai — khali structure diye shuru, publish korle toiri hobe
-        return [['channel' => [], 'seo' => [], 'tools' => []], null, null];
-    }
-    if ($res['status'] !== 200 || empty($res['data']['content'])) {
-        $msg = $res['data']['message'] ?? ('HTTP ' . $res['status']);
-        return [null, null, 'GitHub theke storage.json pora jayni: ' . $msg];
-    }
-    $json = base64_decode(str_replace("\n", '', $res['data']['content']), true);
-    $data = json_decode((string)$json, true);
-    if (!is_array($data)) {
-        return [null, null, 'storage.json er JSON thik nai. GitHub e file ta check koro.'];
-    }
-    return [$data, $res['data']['sha'] ?? null, null];
+function save_data(array $data): bool {
+    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if ($json === false) return false;
+    if (is_file(DATA_FILE)) @copy(DATA_FILE, DATA_FILE . '.bak');
+    $tmp = DATA_FILE . '.tmp-' . bin2hex(random_bytes(4));
+    if (file_put_contents($tmp, $json . "\n", LOCK_EX) === false) return false;
+    if (!rename($tmp, DATA_FILE)) { @unlink($tmp); return false; }
+    return true;
 }
-
-/** Ekta file GitHub e commit koro. Return error string ba null. */
-function put_file(array $config, string $file, string $content, string $message, ?string $sha = null): ?string
-{
-    $body = [
-        'message' => $message,
-        'content' => base64_encode($content),
-        'branch'  => $config['github_branch'] ?? 'main',
-    ];
-    if ($sha) {
-        $body['sha'] = $sha;
-    }
-    $res = github_api($config, 'PUT', repo_path($config, $file), $body);
-    if ($res['error']) {
-        return $res['error'];
-    }
-    if ($res['status'] !== 200 && $res['status'] !== 201) {
-        $msg = $res['data']['message'] ?? ('HTTP ' . $res['status']);
-        return 'GitHub publish hoyni: ' . $msg;
-    }
-    return null;
-}
-
-function slugify(string $text): string
-{
-    $s = strtolower(trim($text));
-    $s = preg_replace('/[^a-z0-9]+/', '-', $s);
+function slugify(string $s): string {
+    $s = preg_replace('/[^a-z0-9]+/', '-', strtolower(trim($s)));
     return trim((string)$s, '-');
 }
+function site_base_url(): string {
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    $host = $_SERVER['HTTP_HOST'] ?? 'orvit.gt.tc';
+    $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+    return ($https ? 'https' : 'http') . '://' . $host . $dir;
+}
+function handle_upload(array $file, string $slug, ?string &$error): ?string {
+    $error = null;
+    if (!isset($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) return null;
+    if ($file['error'] !== UPLOAD_ERR_OK) { $error = 'Image upload hoyni (error ' . $file['error'] . ')'; return null; }
+    if (($file['size'] ?? 0) > MAX_UPLOAD) { $error = 'Image 5MB er beshi hote parbe na'; return null; }
+    $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+    $mime = function_exists('mime_content_type') ? mime_content_type($file['tmp_name']) : '';
+    if (!isset($allowed[$mime]) || @getimagesize($file['tmp_name']) === false) {
+        $error = 'Shudhu JPG, PNG, GIF ba WebP image deya jabe'; return null;
+    }
+    if (!is_dir(UPLOAD_DIR) && !mkdir(UPLOAD_DIR, 0775, true)) {
+        $error = 'assets/uploads folder banano jayni, hosting permission check koro'; return null;
+    }
+    $name = ($slug !== '' ? $slug : 'tool') . '-' . date('YmdHis') . '-' . bin2hex(random_bytes(3)) . '.' . $allowed[$mime];
+    if (!move_uploaded_file($file['tmp_name'], UPLOAD_DIR . '/' . $name)) {
+        $error = 'Image save kora jayni, folder permission check koro'; return null;
+    }
+    return site_base_url() . '/assets/uploads/' . $name;
+}
 
-/* ---------------- Actions ---------------- */
-$errors = [];
-$success = null;
-$uploadedImagePath = null;
+$flash = null; $flashType = 'ok';
 $loggedIn = !empty($_SESSION['admin_logged_in']);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $configOk) {
-    if (!csrf_ok()) {
-        $errors[] = 'CSRF check fail koreche. Page refresh kore abar try koro.';
-    } else {
-        $action = $_POST['action'] ?? '';
-
-        if ($action === 'login') {
-            $lockUntil = $_SESSION['login_lock_until'] ?? 0;
-            if (time() < $lockUntil) {
-                $errors[] = 'Onek bar bhul password diyecho. Ektu pore abar try koro.';
-            } elseif (password_verify((string)($_POST['password'] ?? ''), $config['admin_password_hash'])) {
-                session_regenerate_id(true);
-                $_SESSION['admin_logged_in'] = true;
-                $_SESSION['csrf'] = bin2hex(random_bytes(32));
-                $_SESSION['login_attempts'] = 0;
-                $loggedIn = true;
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = (string)($_POST['action'] ?? '');
+    if ($action === 'login') {
+        $lockedUntil = (int)($_SESSION['locked_until'] ?? 0);
+        if (time() < $lockedUntil) {
+            $flash = 'Onek bar vul password diyecho. ' . ceil(($lockedUntil - time()) / 60) . ' minute pore abar try koro.';
+            $flashType = 'err';
+        } elseif (!csrf_ok()) {
+            $flash = 'Session expire hoye geche, page refresh kore abar login koro.'; $flashType = 'err';
+        } elseif (password_verify((string)($_POST['password'] ?? ''), ADMIN_PASS_HASH)) {
+            session_regenerate_id(true);
+            $_SESSION['admin_logged_in'] = true;
+            $_SESSION['attempts'] = 0;
+            unset($_SESSION['locked_until'], $_SESSION['csrf']);
+            $loggedIn = true;
+            $flash = 'Login hoyeche. Ekhon tool edit kore Save chap dao.';
+        } else {
+            $_SESSION['attempts'] = (int)($_SESSION['attempts'] ?? 0) + 1;
+            if ($_SESSION['attempts'] >= 5) {
+                $_SESSION['locked_until'] = time() + 300;
+                $_SESSION['attempts'] = 0;
+                $flash = '5 bar vul password. 5 minute lock thakbe.';
             } else {
-                $_SESSION['login_attempts'] = ($_SESSION['login_attempts'] ?? 0) + 1;
-                if ($_SESSION['login_attempts'] >= 5) {
-                    $_SESSION['login_lock_until'] = time() + 300;
-                    $_SESSION['login_attempts'] = 0;
-                }
-                $errors[] = 'Password bhul.';
+                $flash = 'Password vul hoyeche. Abar try koro.';
             }
+            $flashType = 'err';
         }
-
-        if ($action === 'logout' && $loggedIn) {
+    } elseif ($action === 'logout' && $loggedIn) {
+        if (csrf_ok()) {
             $_SESSION = [];
             session_destroy();
-            header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'));
+            header('Location: admin.php');
             exit;
         }
-
-        if ($action === 'upload_image' && $loggedIn) {
-            if (empty($_FILES['image']) || $_FILES['image']['error'] !== UPLOAD_ERR_OK) {
-                $errors[] = 'Image upload hoyni. File select korecho to?';
-            } elseif ($_FILES['image']['size'] > 5 * 1024 * 1024) {
-                $errors[] = 'Image 5 MB er beshi hote parbe na.';
-            } else {
-                $info = @getimagesize($_FILES['image']['tmp_name']);
-                $allowed = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_GIF => 'gif', IMAGETYPE_WEBP => 'webp'];
-                if (!$info || !isset($allowed[$info[2]])) {
-                    $errors[] = 'Shudhu JPG, PNG, GIF ba WebP image upload kora jabe.';
-                } else {
-                    $base = slugify(pathinfo($_FILES['image']['name'], PATHINFO_FILENAME)) ?: 'image';
-                    $file = 'assets/uploads/' . date('YmdHis') . '-' . $base . '.' . $allowed[$info[2]];
-                    $content = file_get_contents($_FILES['image']['tmp_name']);
-                    $err = put_file($config, $file, (string)$content, 'Admin: image upload ' . basename($file));
-                    if ($err) {
-                        $errors[] = $err;
-                    } else {
-                        $uploadedImagePath = '/' . $file;
-                        $success = 'Image GitHub e upload hoyeche. Nicher path ta tool er Image URL ghore bosiye Publish koro.';
-                    }
-                }
+    } elseif ($action === 'save' && $loggedIn) {
+        if (!csrf_ok()) {
+            $flash = 'Session expire hoye geche, page refresh kore abar save koro.'; $flashType = 'err';
+        } else {
+            $chIn = is_array($_POST['channel'] ?? null) ? $_POST['channel'] : [];
+            $seoIn = is_array($_POST['seo'] ?? null) ? $_POST['seo'] : [];
+            $toolsIn = is_array($_POST['tools'] ?? null) ? $_POST['tools'] : [];
+            $data = default_data();
+            foreach (['name', 'tagline', 'eyebrow', 'headline', 'lead', 'youtubeUrl', 'banner'] as $k) {
+                $data['channel'][$k] = trim((string)($chIn[$k] ?? ''));
             }
-        }
-
-        if ($action === 'save' && $loggedIn) {
-            $channel = [
-                'name'       => trim((string)($_POST['channel']['name'] ?? '')),
-                'banner'     => trim((string)($_POST['channel']['banner'] ?? '')),
-                'youtubeUrl' => trim((string)($_POST['channel']['youtubeUrl'] ?? '')),
-            ];
-            $seo = [
-                'title'       => trim((string)($_POST['seo']['title'] ?? '')),
-                'description' => trim((string)($_POST['seo']['description'] ?? '')),
-                'keywords'    => trim((string)($_POST['seo']['keywords'] ?? '')),
-                'ogImage'     => trim((string)($_POST['seo']['ogImage'] ?? '')),
-            ];
-
-            $tools = [];
-            $seenSlugs = [];
-            foreach ((array)($_POST['tools'] ?? []) as $i => $t) {
+            foreach (['title', 'description', 'keywords', 'ogImage'] as $k) {
+                $data['seo'][$k] = trim((string)($seoIn[$k] ?? ''));
+            }
+            $errors = []; $seenSlugs = [];
+            foreach ($toolsIn as $i => $t) {
+                if (!is_array($t)) continue;
                 $title = trim((string)($t['title'] ?? ''));
-                $slug = trim((string)($t['slug'] ?? ''));
-                if ($slug === '' && $title !== '') {
-                    $slug = slugify($title);
-                }
-                if ($title === '') {
-                    $errors[] = 'Tool #' . ($i + 1) . ': title dite hobe.';
-                    continue;
-                }
-                if (!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug)) {
-                    $errors[] = '"' . $title . '": slug shudhu chhoto hater English letter, number ar hyphen (-) hote parbe. Example: guild-glory-file';
+                if ($title === '') continue;
+                $slug = slugify((string)($t['slug'] ?? ''));
+                if ($slug === '') $slug = slugify($title);
+                if (!preg_match('/^[a-z0-9]+(-[a-z0-9]+)*$/', $slug)) {
+                    $errors[] = '"' . $title . '" er slug thik nai (shudhu choto english letter, number ar hyphen).';
                     continue;
                 }
                 if (isset($seenSlugs[$slug])) {
-                    $errors[] = '"' . $title . '": slug "' . $slug . '" agei arekta tool use korche. Prottek tool er slug alada hote hobe.';
+                    $errors[] = 'Slug "' . $slug . '" duibar ache, prottek tool er slug alada hote hobe.';
                     continue;
                 }
                 $seenSlugs[$slug] = true;
-
+                $image = trim((string)($t['image'] ?? ''));
+                $tmpName = $_FILES['tools']['tmp_name'][$i]['image_file'] ?? '';
+                if ($tmpName !== '') {
+                    $fileArr = [
+                        'name' => $_FILES['tools']['name'][$i]['image_file'] ?? '',
+                        'type' => $_FILES['tools']['type'][$i]['image_file'] ?? '',
+                        'tmp_name' => $tmpName,
+                        'error' => $_FILES['tools']['error'][$i]['image_file'] ?? UPLOAD_ERR_NO_FILE,
+                        'size' => $_FILES['tools']['size'][$i]['image_file'] ?? 0,
+                    ];
+                    $upErr = null;
+                    $url = handle_upload($fileArr, $slug, $upErr);
+                    if ($upErr !== null) $errors[] = '"' . $title . '": ' . $upErr;
+                    elseif ($url !== null) $image = $url;
+                }
                 $links = [];
                 foreach ((array)($t['links'] ?? []) as $l) {
-                    $label = trim((string)($l['label'] ?? ''));
+                    if (!is_array($l)) continue;
                     $url = trim((string)($l['url'] ?? ''));
-                    if ($url === '') {
-                        continue;
-                    }
-                    if (!preg_match('#^https?://#i', $url)) {
-                        $errors[] = '"' . $title . '": link obosshoi http:// ba https:// diye shuru hote hobe — ' . $url;
-                        continue;
-                    }
-                    $links[] = ['label' => $label !== '' ? $label : 'Open Link', 'url' => $url];
+                    if ($url === '') continue;
+                    $links[] = ['label' => trim((string)($l['label'] ?? '')) ?: 'Open Link', 'url' => $url];
                 }
-
                 $promos = [];
                 foreach ((array)($t['promoCodes'] ?? []) as $p) {
+                    if (!is_array($p)) continue;
                     $code = trim((string)($p['code'] ?? ''));
-                    if ($code !== '') {
-                        $promos[] = ['code' => $code];
-                    }
+                    if ($code === '') continue;
+                    $promos[] = ['code' => $code];
                 }
-
-                $videoUrl = trim((string)($t['videoUrl'] ?? ''));
-                if ($videoUrl !== '' && !preg_match('#^https?://#i', $videoUrl)) {
-                    $errors[] = '"' . $title . '": tutorial link https:// diye shuru hote hobe.';
-                }
-
-                $tools[] = [
-                    'id'          => $slug,
-                    'title'       => $title,
-                    'slug'        => $slug,
-                    'image'       => trim((string)($t['image'] ?? '')),
+                $data['tools'][] = [
+                    'id' => $slug, 'slug' => $slug, 'title' => $title,
                     'description' => trim((string)($t['description'] ?? '')),
-                    'links'       => $links,
-                    'promoCodes'  => $promos,
-                    'videoUrl'    => $videoUrl,
+                    'image' => $image,
+                    'videoUrl' => trim((string)($t['videoUrl'] ?? '')),
+                    'links' => $links, 'promoCodes' => $promos,
                 ];
             }
-
-            if (!$errors) {
-                $data = ['channel' => $channel, 'seo' => $seo, 'tools' => $tools];
-                $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
-                // Publish er age latest sha nao, jate onno jayga theke change hole conflict dhora pore
-                [, $sha, $loadErr] = get_storage($config);
-                if ($loadErr) {
-                    $errors[] = $loadErr;
-                } else {
-                    $err = put_file($config, $config['storage_path'] ?? 'storage.json', $json, 'Admin: storage.json update', $sha);
-                    if ($err) {
-                        $errors[] = $err;
-                    } else {
-                        $success = 'Publish hoyeche! GitHub e storage.json commit hoyeche, Vercel ekhon auto redeploy korbe. 1-2 minute pore website e change dekhte paba.';
-                    }
-                }
-            }
-
-            // Error thakle user er lekha data-i abar dekhai, jate hariye na jay
             if ($errors) {
-                $formData = [
-                    'channel' => $channel,
-                    'seo'     => $seo,
-                    'tools'   => array_values((array)($_POST['tools'] ?? [])),
-                ];
+                $flash = implode(' ', $errors) . ' Kichui save hoyni, thik kore abar Save dao.';
+                $flashType = 'err';
+            } elseif (save_data($data)) {
+                $flash = 'Save hoyeche! Website e ekhon notun data dekhabe (data.php diye live).';
+            } else {
+                $flash = 'storage.json e lekha jayni. Hosting e file/folder permission (writable) check koro.';
+                $flashType = 'err';
             }
+            $formData = $data;
         }
     }
 }
 
-/* ---------------- Form data load ---------------- */
-$formData = $formData ?? null;
-if ($configOk && $loggedIn && $formData === null) {
-    [$loaded, , $loadErr] = get_storage($config);
-    if ($loadErr) {
-        $errors[] = $loadErr;
-        $formData = ['channel' => [], 'seo' => [], 'tools' => []];
-    } else {
-        $formData = $loaded;
-    }
-}
-$siteUrl = rtrim((string)($config['site_url'] ?? ''), '/');
-
-/* ---------------- Render helpers ---------------- */
-function tool_box(array $t, int $i, string $siteUrl): void
-{
-    $slug = (string)($t['slug'] ?? '');
-    ?>
-    <fieldset class="tool-box">
-      <legend><?= h($t['title'] ?? 'Notun Tool') ?></legend>
-      <div class="tool-actions">
-        <button type="button" data-act="up">↑ Upre</button>
-        <button type="button" data-act="down">↓ Niche</button>
-        <button type="button" data-act="dup">Duplicate</button>
-        <button type="button" data-act="del" class="danger">Delete</button>
-      </div>
-      <label>Tool er naam *
-        <input type="text" name="tools[<?= $i ?>][title]" value="<?= h($t['title'] ?? '') ?>" required>
-      </label>
-      <label>Custom slug * <span class="hint">share link hobe: <?= h($siteUrl) ?>/tool/<b class="slug-preview"><?= h($slug) ?></b></span>
-        <input type="text" name="tools[<?= $i ?>][slug]" value="<?= h($slug) ?>" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="guild-glory-file">
-      </label>
-      <label>Image URL <span class="hint">ba niche Image Upload theke path bosao</span>
-        <input type="text" name="tools[<?= $i ?>][image]" value="<?= h($t['image'] ?? '') ?>" placeholder="assets/placeholder.svg">
-      </label>
-      <?php if (!empty($t['image'])): ?>
-        <img class="thumb" src="<?= h(str_starts_with((string)$t['image'], 'http') || str_starts_with((string)$t['image'], '/') ? $t['image'] : $siteUrl . '/' . $t['image']) ?>" alt="">
-      <?php endif; ?>
-      <label>Description
-        <textarea name="tools[<?= $i ?>][description]" rows="3"><?= h($t['description'] ?? '') ?></textarea>
-      </label>
-
-      <div class="sub-title">Website Links</div>
-      <div class="rows" data-rows="links">
-        <?php foreach (array_values((array)($t['links'] ?? [])) as $j => $l): ?>
-          <div class="row">
-            <input type="text" name="tools[<?= $i ?>][links][<?= $j ?>][label]" value="<?= h($l['label'] ?? '') ?>" placeholder="Label (Download)">
-            <input type="url" name="tools[<?= $i ?>][links][<?= $j ?>][url]" value="<?= h($l['url'] ?? '') ?>" placeholder="https://...">
-            <button type="button" data-act="del-row" class="danger">✕</button>
-          </div>
-        <?php endforeach; ?>
-      </div>
-      <button type="button" data-act="add-link">+ Link add koro</button>
-
-      <div class="sub-title">Promo Codes</div>
-      <div class="rows" data-rows="promoCodes">
-        <?php foreach (array_values((array)($t['promoCodes'] ?? [])) as $j => $p): ?>
-          <div class="row">
-            <input type="text" name="tools[<?= $i ?>][promoCodes][<?= $j ?>][code]" value="<?= h($p['code'] ?? '') ?>" placeholder="PROMO2026">
-            <button type="button" data-act="del-row" class="danger">✕</button>
-          </div>
-        <?php endforeach; ?>
-      </div>
-      <button type="button" data-act="add-promo">+ Promo code add koro</button>
-
-      <label>Tutorial video link
-        <input type="url" name="tools[<?= $i ?>][videoUrl]" value="<?= h($t['videoUrl'] ?? '') ?>" placeholder="https://youtube.com/watch?v=...">
-      </label>
-    </fieldset>
-    <?php
-}
+if (!isset($formData)) $formData = load_data();
+$channel = $formData['channel'] + default_data()['channel'];
+$seo = $formData['seo'] + default_data()['seo'];
+$tools = array_values((array)$formData['tools']);
 ?>
 <!DOCTYPE html>
 <html lang="bn">
@@ -388,249 +207,261 @@ function tool_box(array $t, int $i, string $siteUrl): void
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Admin Panel — OrViT tOoLs</title>
+<title>OrViT tOoLs Admin</title>
 <style>
-  :root{--bg:#f4f7f4;--surface:#fff;--text:#10231a;--muted:#5b6f63;--border:#dce8dc;--accent:#16a34a;--danger:#dc2626}
-  *{box-sizing:border-box}
-  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
-  .wrap{width:min(860px,100% - 28px);margin-inline:auto;padding:22px 0 110px}
-  h1{font-size:1.5rem;margin:0 0 4px}
-  .muted{color:var(--muted)}
-  .card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:18px;margin:16px 0}
-  label{display:block;font-weight:600;margin:14px 0 6px}
-  .hint{font-weight:400;color:var(--muted);font-size:.86rem}
-  input[type=text],input[type=url],input[type=password],textarea{width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:12px;font-size:1rem;background:#fff;color:var(--text)}
-  button{border:1px solid var(--border);background:#eef4ee;color:var(--text);border-radius:999px;padding:9px 16px;font-size:.95rem;font-weight:600;cursor:pointer;min-height:42px}
-  button.primary{background:linear-gradient(120deg,#16a34a,#84cc16);color:#fff;border:none}
-  button.danger{color:var(--danger)}
-  fieldset.tool-box{border:1px solid var(--border);border-radius:16px;background:var(--surface);padding:6px 18px 18px;margin:16px 0}
-  legend{font-weight:800;padding:0 8px}
-  .tool-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-  .sub-title{font-weight:700;margin:18px 0 8px}
-  .row{display:flex;gap:8px;margin-bottom:8px}
-  .row input{flex:1;min-width:0}
-  .thumb{width:180px;max-width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;margin-top:8px;border:1px solid var(--border)}
-  .alert{border-radius:14px;padding:14px 16px;margin:14px 0}
-  .alert.error{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
-  .alert.success{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534}
-  .alert ul{margin:0;padding-left:18px}
-  .publish-bar{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.94);border-top:1px solid var(--border);padding:12px 14px;display:flex;gap:10px;justify-content:center;backdrop-filter:blur(8px)}
-  .publish-bar button{flex:1;max-width:420px;padding:14px;font-size:1.02rem}
-  code{background:#eef4ee;padding:2px 7px;border-radius:7px;word-break:break-all}
-  .top-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+:root{color-scheme:light;--bg:#f4f4f4;--card:#fff;--text:#0a0a0a;--muted:#5a5a5a;--border:#d9d9d9}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+.wrap{width:min(860px,100% - 24px);margin:0 auto;padding:20px 0 110px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.brand{font-weight:850;font-size:1.25rem;letter-spacing:-.01em}
+.brand small{display:block;font-weight:600;font-size:.8rem;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:20px;margin-bottom:16px;box-shadow:0 10px 28px -18px rgba(0,0,0,.35)}
+.card h2{margin:0 0 14px;font-size:1.05rem}
+label{display:block;font-weight:700;font-size:.88rem;margin:12px 0 5px}
+input[type=text],input[type=url],input[type=password],textarea{width:100%;padding:11px 13px;border:1px solid var(--border);border-radius:12px;font:inherit;background:#fff;color:var(--text)}
+input:focus,textarea:focus{outline:3px solid rgba(0,0,0,.25);border-color:#000}
+textarea{min-height:76px;resize:vertical}
+.hint{font-size:.82rem;color:var(--muted);margin-top:4px}
+.flash{padding:13px 16px;border-radius:14px;margin-bottom:16px;font-weight:700;border:1px solid #000;background:#fff}
+.flash.err{background:#111;color:#fff}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:10px 18px;border-radius:999px;border:1px solid #000;background:#fff;color:#000;font:inherit;font-weight:750;cursor:pointer;text-decoration:none}
+.btn:active{transform:scale(.97)}
+.btn.black{background:#000;color:#fff}
+.btn.small{padding:7px 13px;font-size:.88rem}
+.btn.ghost{border-color:var(--border);color:var(--muted)}
+.tool-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tool-head h2{margin:0}
+.tool-actions{display:flex;gap:6px;flex-wrap:wrap}
+.row{display:flex;gap:8px;margin-top:8px}
+.row input{flex:1;min-width:0}
+.row .btn{flex:none}
+.share-preview{font-size:.85rem;color:var(--muted);word-break:break-all;margin-top:5px}
+.thumb{max-width:220px;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;border:1px solid var(--border);filter:grayscale(1);display:block;margin-top:8px}
+.sticky-bar{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-top:1px solid var(--border);padding:12px 0 calc(12px + env(safe-area-inset-bottom));z-index:20}
+.sticky-bar .wrap{padding:0;display:flex;gap:10px;align-items:center;justify-content:space-between}
+.login-box{max-width:400px;margin:12vh auto 0}
+@media(max-width:640px){.card{padding:16px}.row{flex-wrap:wrap}}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Admin Panel</h1>
-  <p class="muted">OrViT tOoLs — ekhan theke publish korle GitHub er <code>storage.json</code> update hobe, Vercel auto redeploy korbe.</p>
-
-  <?php if ($errors): ?>
-    <div class="alert error"><ul>
-      <?php foreach ($errors as $e): ?><li><?= h($e) ?></li><?php endforeach; ?>
-    </ul></div>
-  <?php endif; ?>
-  <?php if ($success): ?>
-    <div class="alert success"><?= h($success) ?>
-      <?php if ($uploadedImagePath): ?><br><code><?= h($uploadedImagePath) ?></code><?php endif; ?>
-    </div>
-  <?php endif; ?>
-
-  <?php if (!$configOk): ?>
-    <div class="card">
-      <h2>Age setup shesh koro</h2>
-      <p><code>config.example.php</code> copy kore <code>config.php</code> banao, tarpor:</p>
-      <ol>
-        <li>Password hash banao: <code>php -r "echo password_hash('tomar-strong-password', PASSWORD_DEFAULT), PHP_EOL;"</code></li>
-        <li>GitHub fine-grained token banao — shudhu <b>orvit-tools</b> repo, permission <b>Contents: Read and write</b>.</li>
-        <li>Hash ar token <code>config.php</code> te bosao. Ei file kokhono GitHub e upload koro na.</li>
-      </ol>
-    </div>
-
-  <?php elseif (!$loggedIn): ?>
-    <form class="card" method="post">
-      <?= csrf_field() ?>
+<?php if (!$loggedIn): ?>
+  <div class="card login-box">
+    <div class="brand">OrViT tOoLs<small>Admin login</small></div>
+    <?php if ($flash): ?><p class="flash <?= h($flashType) ?>" style="margin-top:16px"><?= h($flash) ?></p><?php endif; ?>
+    <form method="post" autocomplete="off">
       <input type="hidden" name="action" value="login">
-      <label>Admin password
-        <input type="password" name="password" required autocomplete="current-password">
-      </label>
-      <p><button class="primary" type="submit" style="width:100%;padding:14px">Login</button></p>
+      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" required autofocus>
+      <p style="margin:18px 0 0"><button class="btn black" type="submit" style="width:100%;justify-content:center">Login koro</button></p>
     </form>
-
-  <?php else: ?>
-    <div class="top-row">
-      <span class="muted">Website: <a href="<?= h($siteUrl) ?>" target="_blank" rel="noopener"><?= h($siteUrl) ?></a></span>
-      <form method="post">
-        <?= csrf_field() ?>
-        <input type="hidden" name="action" value="logout">
-        <button type="submit">Logout</button>
-      </form>
+  </div>
+<?php else: ?>
+  <div class="topbar">
+    <div class="brand">OrViT tOoLs Admin<small>Token lagbe na — save korlei storage.json update hobe</small></div>
+    <form method="post" style="margin:0">
+      <input type="hidden" name="action" value="logout">
+      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+      <button class="btn small ghost" type="submit">Logout</button>
+    </form>
+  </div>
+  <?php if ($flash): ?><p class="flash <?= h($flashType) ?>"><?= h($flash) ?></p><?php endif; ?>
+  <form method="post" enctype="multipart/form-data" id="adminForm">
+    <input type="hidden" name="action" value="save">
+    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+    <section class="card">
+      <h2>Channel</h2>
+      <label>Channel naam</label>
+      <input type="text" name="channel[name]" value="<?= h($channel['name']) ?>">
+      <label>Eyebrow (choto pill lekha)</label>
+      <input type="text" name="channel[eyebrow]" value="<?= h($channel['eyebrow']) ?>">
+      <label>Headline (boro title)</label>
+      <input type="text" name="channel[headline]" value="<?= h($channel['headline']) ?>">
+      <label>Lead (headline er niche lekha)</label>
+      <textarea name="channel[lead]"><?= h($channel['lead']) ?></textarea>
+      <label>Tagline</label>
+      <input type="text" name="channel[tagline]" value="<?= h($channel['tagline']) ?>">
+      <label>YouTube channel link</label>
+      <input type="url" name="channel[youtubeUrl]" value="<?= h($channel['youtubeUrl']) ?>" placeholder="https://youtube.com/@...">
+      <label>Banner image link</label>
+      <input type="text" name="channel[banner]" value="<?= h($channel['banner']) ?>" placeholder="assets/banner.webp ba https://...">
+    </section>
+    <section class="card">
+      <h2>SEO</h2>
+      <label>SEO title</label>
+      <input type="text" name="seo[title]" value="<?= h($seo['title']) ?>">
+      <label>SEO description</label>
+      <textarea name="seo[description]"><?= h($seo['description']) ?></textarea>
+      <label>Keywords</label>
+      <input type="text" name="seo[keywords]" value="<?= h($seo['keywords']) ?>">
+      <label>OG image link (share preview)</label>
+      <input type="text" name="seo[ogImage]" value="<?= h($seo['ogImage']) ?>">
+    </section>
+    <div id="toolsList">
+    <?php foreach ($tools as $i => $t): $t = (array)$t; ?>
+      <section class="card tool-card">
+        <div class="tool-head">
+          <h2 class="tool-num">Tool <?= $i + 1 ?></h2>
+          <div class="tool-actions">
+            <button type="button" class="btn small ghost" data-act="up">↑ Upor</button>
+            <button type="button" class="btn small ghost" data-act="down">↓ Nich</button>
+            <button type="button" class="btn small ghost" data-act="dup">Duplicate</button>
+            <button type="button" class="btn small ghost" data-act="del">Delete</button>
+          </div>
+        </div>
+        <label>Tool title *</label>
+        <input type="text" data-field="title" name="tools[<?= $i ?>][title]" value="<?= h($t['title'] ?? '') ?>">
+        <label>Custom slug (share link er naam)</label>
+        <input type="text" data-field="slug" name="tools[<?= $i ?>][slug]" value="<?= h($t['slug'] ?? '') ?>" placeholder="jemon: guild-glory-file">
+        <div class="share-preview">Share link: <span data-share-preview>/tool/<?= h($t['slug'] ?? '') ?></span></div>
+        <label>Image link</label>
+        <input type="text" data-field="image" name="tools[<?= $i ?>][image]" value="<?= h($t['image'] ?? '') ?>" placeholder="https://... ba assets/...">
+        <?php if (!empty($t['image'])): ?><img class="thumb" src="<?= h($t['image']) ?>" alt=""><?php endif; ?>
+        <label>Ba notun image upload koro (JPG/PNG/GIF/WebP, max 5MB)</label>
+        <input type="file" data-field="image_file" name="tools[<?= $i ?>][image_file]" accept=".jpg,.jpeg,.png,.gif,.webp,image/*">
+        <label>Description</label>
+        <textarea name="tools[<?= $i ?>][description]"><?= h($t['description'] ?? '') ?></textarea>
+        <label>Tutorial video link</label>
+        <input type="url" name="tools[<?= $i ?>][videoUrl]" value="<?= h($t['videoUrl'] ?? '') ?>" placeholder="https://youtube.com/watch?v=...">
+        <label>Website links</label>
+        <div data-links>
+        <?php foreach ((array)($t['links'] ?? []) as $j => $l): $l = (array)$l; ?>
+          <div class="row" data-link-row>
+            <input type="text" name="tools[<?= $i ?>][links][<?= $j ?>][label]" value="<?= h($l['label'] ?? '') ?>" placeholder="Button lekha">
+            <input type="url" name="tools[<?= $i ?>][links][<?= $j ?>][url]" value="<?= h($l['url'] ?? '') ?>" placeholder="https://...">
+            <button type="button" class="btn small ghost" data-act="del-row">✕</button>
+          </div>
+        <?php endforeach; ?>
+        </div>
+        <p><button type="button" class="btn small" data-act="add-link">+ Link add koro</button></p>
+        <label>Promo codes</label>
+        <div data-promos>
+        <?php foreach ((array)($t['promoCodes'] ?? []) as $j => $p): $p = (array)$p; ?>
+          <div class="row" data-promo-row>
+            <input type="text" name="tools[<?= $i ?>][promoCodes][<?= $j ?>][code]" value="<?= h($p['code'] ?? '') ?>" placeholder="Promo code">
+            <button type="button" class="btn small ghost" data-act="del-row">✕</button>
+          </div>
+        <?php endforeach; ?>
+        </div>
+        <p><button type="button" class="btn small" data-act="add-promo">+ Promo code add koro</button></p>
+      </section>
+    <?php endforeach; ?>
     </div>
-
-    <form class="card" method="post" enctype="multipart/form-data">
-      <?= csrf_field() ?>
-      <input type="hidden" name="action" value="upload_image">
-      <h2 style="margin-top:0">Image Upload</h2>
-      <p class="muted">Image GitHub er <code>assets/uploads/</code> folder e commit hobe. Upload er pore path ta copy kore tool er Image URL ghore bosao.</p>
-      <input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp" required>
-      <p><button type="submit">GitHub e Image Upload Koro</button></p>
-    </form>
-
-    <form method="post" id="mainForm">
-      <?= csrf_field() ?>
-      <input type="hidden" name="action" value="save">
-
-      <div class="card">
-        <h2 style="margin-top:0">Channel</h2>
-        <label>Channel er naam
-          <input type="text" name="channel[name]" value="<?= h($formData['channel']['name'] ?? '') ?>">
-        </label>
-        <label>Banner image URL
-          <input type="text" name="channel[banner]" value="<?= h($formData['channel']['banner'] ?? '') ?>" placeholder="assets/banner.webp ba https://...">
-        </label>
-        <label>YouTube channel link
-          <input type="url" name="channel[youtubeUrl]" value="<?= h($formData['channel']['youtubeUrl'] ?? '') ?>" placeholder="https://youtube.com/@...">
-        </label>
+    <p><button type="button" class="btn" id="addTool">+ Notun tool add koro</button></p>
+    <div class="sticky-bar">
+      <div class="wrap">
+        <span class="hint">Save korle storage.json update hobe</span>
+        <button class="btn black" type="submit">Save koro</button>
       </div>
-
-      <div class="card">
-        <h2 style="margin-top:0">SEO</h2>
-        <label>Site title
-          <input type="text" name="seo[title]" value="<?= h($formData['seo']['title'] ?? '') ?>">
-        </label>
-        <label>Description
-          <textarea name="seo[description]" rows="2"><?= h($formData['seo']['description'] ?? '') ?></textarea>
-        </label>
-        <label>Keywords
-          <input type="text" name="seo[keywords]" value="<?= h($formData['seo']['keywords'] ?? '') ?>">
-        </label>
-        <label>Share preview image URL (og:image)
-          <input type="text" name="seo[ogImage]" value="<?= h($formData['seo']['ogImage'] ?? '') ?>">
-        </label>
+    </div>
+  </form>
+  <template id="toolTemplate">
+    <section class="card tool-card">
+      <div class="tool-head">
+        <h2 class="tool-num">Tool</h2>
+        <div class="tool-actions">
+          <button type="button" class="btn small ghost" data-act="up">↑ Upor</button>
+          <button type="button" class="btn small ghost" data-act="down">↓ Nich</button>
+          <button type="button" class="btn small ghost" data-act="dup">Duplicate</button>
+          <button type="button" class="btn small ghost" data-act="del">Delete</button>
+        </div>
       </div>
-
-      <h2>Tools</h2>
-      <div id="toolsWrap">
-        <?php foreach (array_values((array)($formData['tools'] ?? [])) as $i => $t) {
-            tool_box((array)$t, $i, $siteUrl);
-        } ?>
-      </div>
-      <p><button type="button" id="addTool">+ Notun Tool Add Koro</button></p>
-
-      <div class="publish-bar">
-        <button class="primary" type="submit">GitHub e Publish Koro</button>
-      </div>
-    </form>
-
-    <template id="toolTemplate">
-      <?php tool_box(['title' => 'Notun Tool', 'slug' => '', 'image' => 'assets/placeholder.svg', 'description' => '', 'links' => [['label' => 'Download', 'url' => '']], 'promoCodes' => [], 'videoUrl' => ''], 999, $siteUrl); ?>
-    </template>
-
-    <script>
-    (function () {
-      var wrap = document.getElementById('toolsWrap');
-
-      function slugify(s) {
-        return s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-      }
-
-      // Submit er age shob field er name notun kore sajai (order onujayi)
-      function reindex() {
-        wrap.querySelectorAll('.tool-box').forEach(function (box, i) {
-          box.querySelectorAll('[name]').forEach(function (input) {
-            input.name = input.name.replace(/^tools\[\d+\]/, 'tools[' + i + ']');
-          });
-          ['links', 'promoCodes'].forEach(function (kind) {
-            var rows = box.querySelectorAll('[data-rows="' + kind + '"] .row');
-            rows.forEach(function (row, j) {
-              row.querySelectorAll('[name]').forEach(function (input) {
-                input.name = input.name.replace(
-                  new RegExp('\\[' + kind + '\\]\\[\\d+\\]'),
-                  '[' + kind + '][' + j + ']'
-                );
-              });
-            });
-          });
-          var title = box.querySelector('input[name$="[title]"]');
-          var legend = box.querySelector('legend');
-          if (title && legend) legend.textContent = title.value || 'Notun Tool';
-        });
-      }
-
-      function bindBox(box) {
-        var title = box.querySelector('input[name$="[title]"]');
-        var slug = box.querySelector('input[name$="[slug]"]');
-        var preview = box.querySelector('.slug-preview');
-        if (title && slug) {
-          title.addEventListener('input', function () {
-            if (!slug.dataset.touched) {
-              slug.value = slugify(title.value);
-              if (preview) preview.textContent = slug.value;
-            }
-          });
-          slug.addEventListener('input', function () {
-            slug.dataset.touched = '1';
-            slug.value = slugify(slug.value);
-            if (preview) preview.textContent = slug.value;
-          });
-          if (slug.value) slug.dataset.touched = '1';
-        }
-      }
-      wrap.querySelectorAll('.tool-box').forEach(bindBox);
-
-      wrap.addEventListener('click', function (e) {
-        var btn = e.target.closest('[data-act]');
-        if (!btn) return;
-        var box = btn.closest('.tool-box');
-        var act = btn.dataset.act;
-        if (act === 'del') {
-          if (confirm('Ei tool ta delete korba? Publish korlei website theke sore jabe.')) box.remove();
-        } else if (act === 'dup') {
-          var clone = box.cloneNode(true);
-          // Duplicate er slug alada korte hobe, na hole unique check e atkabe
-          var slugInput = clone.querySelector('input[name$="[slug]"]');
-          if (slugInput) { slugInput.value = slugInput.value + '-copy'; slugInput.dataset.touched = '1'; }
-          var preview = clone.querySelector('.slug-preview');
-          if (preview && slugInput) preview.textContent = slugInput.value;
-          box.after(clone);
-          bindBox(clone);
-        } else if (act === 'up' && box.previousElementSibling) {
-          wrap.insertBefore(box, box.previousElementSibling);
-        } else if (act === 'down' && box.nextElementSibling) {
-          wrap.insertBefore(box.nextElementSibling, box);
-        } else if (act === 'del-row') {
-          btn.closest('.row').remove();
-        } else if (act === 'add-link' || act === 'add-promo') {
-          var kind = act === 'add-link' ? 'links' : 'promoCodes';
-          var rowsBox = box.querySelector('[data-rows="' + kind + '"]');
-          var row = document.createElement('div');
-          row.className = 'row';
-          if (kind === 'links') {
-            row.innerHTML = '<input type="text" name="tools[0][links][0][label]" placeholder="Label (Download)">' +
-              '<input type="url" name="tools[0][links][0][url]" placeholder="https://...">' +
-              '<button type="button" data-act="del-row" class="danger">✕</button>';
-          } else {
-            row.innerHTML = '<input type="text" name="tools[0][promoCodes][0][code]" placeholder="PROMO2026">' +
-              '<button type="button" data-act="del-row" class="danger">✕</button>';
-          }
-          rowsBox.appendChild(row);
-        }
-        reindex();
-      });
-
-      document.getElementById('addTool').addEventListener('click', function () {
-        var tpl = document.getElementById('toolTemplate');
-        var node = tpl.content.firstElementChild.cloneNode(true);
-        wrap.appendChild(node);
-        bindBox(node);
-        reindex();
-        node.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-
-      document.getElementById('mainForm').addEventListener('submit', reindex);
-    })();
-    </script>
-  <?php endif; ?>
+      <label>Tool title *</label>
+      <input type="text" data-field="title" name="tools[0][title]" value="">
+      <label>Custom slug (share link er naam)</label>
+      <input type="text" data-field="slug" name="tools[0][slug]" value="" placeholder="jemon: guild-glory-file">
+      <div class="share-preview">Share link: <span data-share-preview>/tool/</span></div>
+      <label>Image link</label>
+      <input type="text" data-field="image" name="tools[0][image]" value="" placeholder="https://... ba assets/...">
+      <label>Ba notun image upload koro (JPG/PNG/GIF/WebP, max 5MB)</label>
+      <input type="file" data-field="image_file" name="tools[0][image_file]" accept=".jpg,.jpeg,.png,.gif,.webp,image/*">
+      <label>Description</label>
+      <textarea name="tools[0][description]"></textarea>
+      <label>Tutorial video link</label>
+      <input type="url" name="tools[0][videoUrl]" value="" placeholder="https://youtube.com/watch?v=...">
+      <label>Website links</label>
+      <div data-links></div>
+      <p><button type="button" class="btn small" data-act="add-link">+ Link add koro</button></p>
+      <label>Promo codes</label>
+      <div data-promos></div>
+      <p><button type="button" class="btn small" data-act="add-promo">+ Promo code add koro</button></p>
+    </section>
+  </template>
+<?php endif; ?>
 </div>
+<?php if ($loggedIn): ?>
+<script>
+(function(){
+  var list=document.getElementById('toolsList');
+  function slugify(s){return s.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');}
+  function renumber(){
+    list.querySelectorAll('.tool-card').forEach(function(card,i){
+      card.querySelector('.tool-num').textContent='Tool '+(i+1);
+      card.querySelectorAll('[name]').forEach(function(el){
+        el.name=el.name.replace(/^tools\[\d+\]/,'tools['+i+']');
+      });
+      card.querySelectorAll('[data-link-row]').forEach(function(row,j){
+        row.querySelectorAll('[name]').forEach(function(el){
+          el.name=el.name.replace(/\[links\]\[\d+\]/,'[links]['+j+']');
+        });
+      });
+      card.querySelectorAll('[data-promo-row]').forEach(function(row,j){
+        row.querySelectorAll('[name]').forEach(function(el){
+          el.name=el.name.replace(/\[promoCodes\]\[\d+\]/,'[promoCodes]['+j+']');
+        });
+      });
+    });
+  }
+  function bindCard(card){
+    var title=card.querySelector('[data-field="title"]');
+    var slug=card.querySelector('[data-field="slug"]');
+    var preview=card.querySelector('[data-share-preview]');
+    function upd(){preview.textContent='/tool/'+(slugify(slug.value)||slugify(title.value));}
+    title.addEventListener('input',function(){if(!slug.dataset.touched)slug.value=slugify(title.value);upd();});
+    slug.addEventListener('input',function(){slug.dataset.touched='1';upd();});
+    upd();
+  }
+  list.querySelectorAll('.tool-card').forEach(bindCard);
+  document.getElementById('addTool').addEventListener('click',function(){
+    var card=document.getElementById('toolTemplate').content.firstElementChild.cloneNode(true);
+    list.appendChild(card);bindCard(card);renumber();
+    card.scrollIntoView({behavior:'smooth',block:'start'});
+    card.querySelector('[data-field="title"]').focus();
+  });
+  list.addEventListener('click',function(e){
+    var btn=e.target.closest('[data-act]');if(!btn)return;
+    var card=btn.closest('.tool-card');var act=btn.dataset.act;
+    if(act==='del'){if(confirm('Ei tool ta delete korbe? Save na kora porjonto final hobe na.'))card.remove();}
+    else if(act==='dup'){
+      var copy=card.cloneNode(true);
+      copy.querySelectorAll('input[type=file]').forEach(function(f){f.value='';});
+      var s=copy.querySelector('[data-field="slug"]');if(s.value)s.value=s.value+'-copy';
+      card.after(copy);bindCard(copy);
+    }
+    else if(act==='up'&&card.previousElementSibling)list.insertBefore(card,card.previousElementSibling);
+    else if(act==='down'&&card.nextElementSibling)list.insertBefore(card.nextElementSibling,card);
+    else if(act==='del-row')btn.closest('.row').remove();
+    else if(act==='add-link'){
+      var d=document.createElement('div');d.className='row';d.setAttribute('data-link-row','');
+      d.innerHTML='<input type="text" name="tools[0][links][0][label]" placeholder="Button lekha">'+
+        '<input type="url" name="tools[0][links][0][url]" placeholder="https://...">'+
+        '<button type="button" class="btn small ghost" data-act="del-row">✕</button>';
+      card.querySelector('[data-links]').appendChild(d);
+    }
+    else if(act==='add-promo'){
+      var p=document.createElement('div');p.className='row';p.setAttribute('data-promo-row','');
+      p.innerHTML='<input type="text" name="tools[0][promoCodes][0][code]" placeholder="Promo code">'+
+        '<button type="button" class="btn small ghost" data-act="del-row">✕</button>';
+      card.querySelector('[data-promos]').appendChild(p);
+    }
+    renumber();
+  });
+  document.getElementById('adminForm').addEventListener('submit',renumber);
+  renumber();
+})();
+</script>
+<?php endif; ?>
 </body>
 </html>

@@ -12,6 +12,17 @@ function esc(s) {
 }
 
 async function loadData(req) {
+  // 0) PHP hosting er live data (save korlei update), na pele niche fallback
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2500);
+    const r = await fetch('https://orvit.gt.tc/data.php', { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (r.ok) {
+      const d = await r.json();
+      if (d && Array.isArray(d.tools)) return d;
+    }
+  } catch (e) { /* fallback niche */ }
   // 1) Deployment er sathe thaka storage.json (vercel.json includeFiles)
   try {
     const file = path.join(process.cwd(), 'storage.json');
