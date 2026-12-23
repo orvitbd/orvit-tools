@@ -11,16 +11,17 @@
   "seo": {
     "title": "Tutorial Tools — Sob Tool er Link, Promo Code & Tutorial",
     "description": "YouTube tutorial video te dekhano sob tool er official website link, promo code ar tutorial ek jaygay. Tool er image e click korlei link ar code copy korar option pabe.",
-    "keywords": "tutorial tools, promo code, website link, youtube tutorial, tools link, discount code, bangla tutorial"
+    "keywords": "tutorial tools, promo code, website link, youtube tutorial, tools link, discount code, bangla tutorial",
+    "ogImage": "assets/banner.webp"
   },
   "tools": [
     {
       "id": "guild-glory-file",
+      "slug": "guild-glory-file",
       "title": "Guild Glory File",
       "description": "OB56 Guild Glory File. File access korte nicher link e click koro.",
       "image": "Tools/freeglory.png",
       "videoUrl": "",
-      "featured": true,
       "links": [
         {
           "label": "Get Guild Glory File",

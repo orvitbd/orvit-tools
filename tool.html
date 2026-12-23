@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="bn" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool — OrViT tOoLs</title>
+<meta name="description" content="Tool er link ar promo code.">
+<link rel="icon" href="assets/placeholder.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+<script>
+  (function(){var t=localStorage.getItem('orvit-theme');if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.dataset.theme=t;})();
+</script>
+</head>
+<body>
+<!-- Ei page ta local preview / fallback er jonno.
+     Live site e prottek tool er custom link /tool/<slug> theke
+     api/tool.js server-side detail page serve kore (share preview shoho). -->
+<header class="hero" id="hero">
+  <div class="wrap hero-inner">
+    <div class="topbar">
+      <a class="brand" href="./" id="brandName">OrViT tOoLs</a>
+      <div class="top-actions">
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="Theme bodlao">🌙</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap detail">
+  <a class="back" href="./">← Shob tool</a>
+  <div class="loading" id="loading">Load hocche…</div>
+  <div id="toolDetail"></div>
+</main>
+
+<footer>
+  <div class="wrap footer-row">
+    <span>© <span id="year"></span> <span id="footerName">OrViT tOoLs</span></span>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>
