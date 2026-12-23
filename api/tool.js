@@ -44,13 +44,14 @@ function page(opts) {
     '<link rel="stylesheet" href="/assets/style.css">' +
     '<script>(function(){var t=localStorage.getItem("orvit-theme");if(!t){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.dataset.theme=t;})();</script>' +
     '</head><body>' +
-    '<header class="hero"><div class="wrap hero-inner"><div class="topbar">' +
-    '<a class="brand" href="/">' + esc(opts.channelName) + '</a>' +
+    '<header class="hero hero-compact"><div class="wrap hero-inner"><div class="topbar">' +
+    '<a class="brand" href="/">' + '<span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></svg></span>' + '<span>' + esc(opts.channelName) + '</span></a>' +
     '<div class="top-actions">' +
-    '<button class="icon-btn" id="themeToggle" type="button" aria-label="Theme bodlao">🌙</button>' +
+    '<button class="icon-btn" id="themeToggle" type="button" aria-label="Dark theme on koro"><svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>' +
     '</div></div></div></header>' +
-    '<main class="wrap detail"><a class="back" href="/">← Shob tool</a>' + opts.body + '</main>' +
-    '<footer><div class="wrap footer-row"><span>© ' + new Date().getFullYear() + ' ' + esc(opts.channelName) + '</span></div></footer>' +
+    '<main class="wrap detail"><a class="back" href="/"><span aria-hidden="true">←</span> Shob tool</a>' + opts.body + '</main>' +
+    '<footer><div class="wrap footer-row"><span class="footer-brand">' + '<span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></svg></span>' + '<span>' + esc(opts.channelName) + '</span></span>' +
+    '<span>© ' + new Date().getFullYear() + ' ' + esc(opts.channelName) + '</span></div></footer>' +
     '<div class="toast" id="toast" role="status" aria-live="polite"></div>' +
     '<script>' + opts.script + '</script>' +
     '</body></html>';
@@ -59,7 +60,7 @@ function page(opts) {
 const CLIENT_SCRIPT = `
 (function(){
   var toggle=document.getElementById('themeToggle');
-  function sync(){if(toggle)toggle.textContent=document.documentElement.dataset.theme==='dark'?'☀️':'🌙';}
+  function sync(){if(toggle)toggle.setAttribute('aria-label',document.documentElement.dataset.theme==='dark'?'Light theme on koro':'Dark theme on koro');}
   if(toggle){toggle.addEventListener('click',function(){var n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;localStorage.setItem('orvit-theme',n);sync();});sync();}
   function toast(m){var el=document.getElementById('toast');el.textContent=m;el.classList.add('show');setTimeout(function(){el.classList.remove('show');},2200);}
   function copy(t,m){
@@ -71,10 +72,15 @@ const CLIENT_SCRIPT = `
   var wrap=document.querySelector('.share-wrap');
   if(wrap){
     var menu=wrap.querySelector('[data-share-menu]');
+    var backdrop=wrap.querySelector('[data-share-backdrop]');
+    var toggleBtn=wrap.querySelector('[data-share-toggle]');
     var url=wrap.getAttribute('data-share-url');
     var title=wrap.getAttribute('data-share-title');
-    wrap.querySelector('[data-share-toggle]').addEventListener('click',function(e){e.stopPropagation();menu.classList.toggle('open');});
-    document.addEventListener('click',function(){menu.classList.remove('open');});
+    function setOpen(o){menu.classList.toggle('open',o);if(backdrop)backdrop.classList.toggle('open',o);toggleBtn.setAttribute('aria-expanded',o?'true':'false');}
+    toggleBtn.addEventListener('click',function(e){e.stopPropagation();setOpen(!menu.classList.contains('open'));});
+    menu.addEventListener('click',function(e){e.stopPropagation();});
+    document.addEventListener('click',function(){setOpen(false);});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&menu.classList.contains('open')){setOpen(false);toggleBtn.focus();}});
     var cl=wrap.querySelector('[data-copy-link]');if(cl)cl.addEventListener('click',function(){copy(url,'Link copy hoyeche');});
     var ca=wrap.querySelector('[data-copy-all]');if(ca)ca.addEventListener('click',function(){copy(ca.getAttribute('data-copy-all'),'Sob info copy hoyeche');});
     var nb=wrap.querySelector('[data-native-share]');
@@ -137,12 +143,12 @@ module.exports = async function handler(req, res) {
     (tool.title + ' er website link ar promo code — ' + channelName);
 
   let body = '<article class="detail-card">' +
-    '<img src="' + esc(/^https?:\/\//i.test(rawImage) ? rawImage : '/' + rawImage.replace(/^\//, '')) + '" alt="' + esc(tool.title) + '" onerror="this.onerror=null;this.src=\'/assets/placeholder.svg\'">' +
+    '<div class="detail-media"><img src="' + esc(/^https?:\/\//i.test(rawImage) ? rawImage : '/' + rawImage.replace(/^\//, '')) + '" alt="' + esc(tool.title) + '" onerror="this.onerror=null;this.src=\'/assets/placeholder.svg\'"></div>' +
     '<div class="detail-body"><h1>' + esc(tool.title) + '</h1>';
   if (tool.description) body += '<p class="desc">' + esc(tool.description) + '</p>';
 
   const links = (tool.links || []).filter(function (l) { return l && l.url; });
-  body += '<h2 class="section-title">Website Link</h2><div class="btn-row">';
+  body += '<section class="section"><h2 class="section-title">Website Link</h2><div class="btn-row">';
   if (links.length) {
     links.forEach(function (l) {
       body += '<a class="btn primary" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label || 'Open Link') + ' ↗</a>';
@@ -150,21 +156,21 @@ module.exports = async function handler(req, res) {
   } else {
     body += '<span class="desc">Link ekhono add kora hoyni.</span>';
   }
-  body += '</div>';
+  body += '</div></section>';
 
   const promos = (tool.promoCodes || []).filter(function (p) { return p && p.code; });
   if (promos.length) {
-    body += '<h2 class="section-title">Promo Code</h2><div class="btn-row">';
+    body += '<section class="section"><h2 class="section-title">Promo Code</h2><div class="btn-row">';
     promos.forEach(function (p) {
       body += '<span class="promo">' + esc(p.code) +
         '<button type="button" data-promo="' + esc(p.code) + '">Copy</button></span>';
     });
-    body += '</div>';
+    body += '</div></section>';
   }
 
   if (tool.videoUrl) {
-    body += '<h2 class="section-title">Tutorial</h2><div class="btn-row">' +
-      '<a class="btn" href="' + esc(tool.videoUrl) + '" target="_blank" rel="noopener">▶ Watch Tutorial</a></div>';
+    body += '<section class="section"><h2 class="section-title">Tutorial</h2><div class="btn-row">' +
+      '<a class="btn" href="' + esc(tool.videoUrl) + '" target="_blank" rel="noopener">▶ Watch Tutorial</a></div></section>';
   }
 
   // Proper share menu — shudhu link copy na
@@ -177,16 +183,18 @@ module.exports = async function handler(req, res) {
     .join('\n');
 
   body += '<div class="share-wrap" data-share-url="' + esc(shareUrl) + '" data-share-title="' + esc(text) + '">' +
-    '<button class="btn primary" type="button" data-share-toggle>↗ Share</button>' +
-    '<div class="share-menu" data-share-menu>' +
-    '<a href="https://wa.me/?text=' + enc(text + '\n' + shareUrl) + '" target="_blank" rel="noopener">WhatsApp</a>' +
-    '<a href="https://www.facebook.com/sharer/sharer.php?u=' + enc(shareUrl) + '" target="_blank" rel="noopener">Facebook</a>' +
-    '<a href="https://t.me/share/url?url=' + enc(shareUrl) + '&amp;text=' + enc(text) + '" target="_blank" rel="noopener">Telegram</a>' +
-    '<a href="https://twitter.com/intent/tweet?text=' + enc(text) + '&amp;url=' + enc(shareUrl) + '" target="_blank" rel="noopener">X</a>' +
-    '<a href="mailto:?subject=' + enc(text) + '&amp;body=' + enc(shareUrl) + '">Email</a>' +
-    '<button type="button" data-copy-link>Link Copy</button>' +
-    '<button type="button" data-copy-all="' + esc(allInfo) + '">Sob Info Copy</button>' +
-    '<button type="button" data-native-share>More Apps…</button>' +
+    '<button class="btn primary" type="button" data-share-toggle aria-haspopup="true" aria-expanded="false">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6"/></svg>Share</button>' +
+    '<div class="share-backdrop" data-share-backdrop></div>' +
+    '<div class="share-menu" data-share-menu role="menu" aria-label="Share koro">' +
+    '<a href="https://wa.me/?text=' + enc(text + '\n' + shareUrl) + '" target="_blank" rel="noopener" role="menuitem"><span class="share-ico ico-wa" aria-hidden="true">W</span>WhatsApp</a>' +
+    '<a href="https://www.facebook.com/sharer/sharer.php?u=' + enc(shareUrl) + '" target="_blank" rel="noopener" role="menuitem"><span class="share-ico ico-fb" aria-hidden="true">f</span>Facebook</a>' +
+    '<a href="https://t.me/share/url?url=' + enc(shareUrl) + '&amp;text=' + enc(text) + '" target="_blank" rel="noopener" role="menuitem"><span class="share-ico ico-tg" aria-hidden="true">✈</span>Telegram</a>' +
+    '<a href="https://twitter.com/intent/tweet?text=' + enc(text) + '&amp;url=' + enc(shareUrl) + '" target="_blank" rel="noopener" role="menuitem"><span class="share-ico ico-x" aria-hidden="true">𝕏</span>X</a>' +
+    '<a href="mailto:?subject=' + enc(text) + '&amp;body=' + enc(shareUrl) + '" role="menuitem"><span class="share-ico ico-mail" aria-hidden="true">✉</span>Email</a>' +
+    '<button type="button" data-copy-link role="menuitem"><span class="share-ico ico-copy" aria-hidden="true">⧉</span>Link Copy</button>' +
+    '<button type="button" data-copy-all="' + esc(allInfo) + '" role="menuitem"><span class="share-ico ico-copy" aria-hidden="true">☰</span>Sob Info Copy</button>' +
+    '<button type="button" data-native-share role="menuitem"><span class="share-ico ico-more" aria-hidden="true">•••</span>More Apps…</button>' +
     '</div></div>';
 
   body += '</div></article>';
